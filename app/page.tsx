@@ -49,6 +49,14 @@ const STATS = [
 // and the Mock Test demo. It is defined once here so the two can never disagree
 // about the options or the answer, which is exactly what went wrong before:
 // Practice offered A)13 B)14 C)15 D)16, none of which is the correct answer (28).
+// Registered-account count to show if /api/stats cannot be reached. The live
+// figure from that route is the source of truth; this is only the fallback, so
+// the social-proof line degrades to a known-good number instead of vanishing.
+// Keep it at or BELOW the real count — it is shown to visitors as "N+ competitors
+// training", so it must never overstate. Last confirmed against the database:
+// 2,498 accounts, 2026-12-15.
+const ACCOUNT_COUNT_FALLBACK = 2498;
+
 const MOD7_PROBLEM = {
   q: "How many positive integers n ≤ 100 satisfy n² − n + 1 ≡ 0 (mod 7)?",
   choices: ["A) 10", "B) 14", "C) 15", "D) 28", "E) 29"],
@@ -622,10 +630,22 @@ export default function LandingPage() {
   const heroParallaxY = useTransform(heroScrollProgress, [0, 1], [0, -60]);
 
   useEffect(() => {
+    let cancelled = false;
     fetch("/api/stats")
-      .then((r) => r.json())
-      .then((d) => setAccountCount(d.totalAccounts))
-      .catch(() => {});
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`stats ${r.status}`))))
+      .then((d: { totalAccounts?: unknown }) => {
+        if (cancelled) return;
+        // A 500 from the route returns an HTML error page, and a malformed body
+        // would otherwise render "NaN+ competitors" — fall back in both cases.
+        const live = Number(d?.totalAccounts);
+        setAccountCount(Number.isFinite(live) && live > 0 ? live : ACCOUNT_COUNT_FALLBACK);
+      })
+      .catch(() => {
+        if (!cancelled) setAccountCount(ACCOUNT_COUNT_FALLBACK);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
